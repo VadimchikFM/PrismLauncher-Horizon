@@ -126,8 +126,7 @@ void HorizonLaunch::executeTask()
 
     auto wrapperCommandStr = instance->getWrapperCommand().trimmed();
     if (!wrapperCommandStr.isEmpty()) {
-        wrapperCommandStr = m_parent->substituteVariables(wrapperCommandStr);
-        auto wrapperArgs = Commandline::splitArgs(wrapperCommandStr);
+        auto wrapperArgs = m_parent->substituteVariables(wrapperCommandStr);
         const auto wrapperCommand = wrapperArgs.takeFirst();
         if (QStandardPaths::findExecutable(wrapperCommand).isEmpty()) {
             fail(tr("The wrapper command \"%1\" couldn't be found.").arg(wrapperCommand));

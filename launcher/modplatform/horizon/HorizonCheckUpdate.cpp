@@ -50,7 +50,7 @@ void HorizonCheckUpdate::executeTask()
                 if (!meta) {
                     continue;
                 }
-                const auto project = HorizonAPI::findProject(index, meta->project_id.toString());
+                const auto project = HorizonAPI::findProject(index, meta->projectId.toString());
                 if (project.isEmpty()) {
                     emit checkFailed(resource, tr("Horizon's registry no longer lists it."));
                     continue;
@@ -58,21 +58,22 @@ void HorizonCheckUpdate::executeTask()
                 auto pack = HorizonAPI::packFrom(project);
 
                 // Its newest version made for this instance's Minecraft (the index lists versions newest first)
-                const auto newest = std::find_if(pack->versions.begin(), pack->versions.end(), [&games](const ModPlatform::IndexedVersion& v) {
-                    return games.isEmpty() || v.mcVersion.isEmpty() || games.contains(v.mcVersion.first());
-                });
+                const auto newest =
+                    std::find_if(pack->versions.begin(), pack->versions.end(), [&games](const ModPlatform::IndexedVersion& v) {
+                        return games.isEmpty() || v.mcVersion.isEmpty() || games.contains(v.mcVersion.first());
+                    });
                 if (newest == pack->versions.end()) {
                     continue;
                 }
                 const auto installed = meta->version().toString();
-                if (newest->fileId.toString() == installed && resource->status() != ResourceStatus::NOT_INSTALLED) {
+                if (newest->fileId.toString() == installed && resource->status() != ResourceStatus::NotInstalled) {
                     continue;
                 }
 
                 auto version = *newest;
                 auto download = makeShared<ResourceDownloadTask>(pack, version, m_resourceModel, true, "update");
                 const auto oldVersion = installed.isEmpty() ? tr("Unknown") : installed;
-                m_updates.emplace_back(pack->name, meta->hash, oldVersion, version.version_number, version.version_type, version.changelog,
+                m_updates.emplace_back(pack->name, meta->hash, oldVersion, version.versionNumber, version.versionType, version.changelog,
                                        ModPlatform::ResourceProvider::HORIZON, download, resource->enabled());
             }
         },

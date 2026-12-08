@@ -33,11 +33,11 @@
 #include "minecraft/mod/Resource.h"
 #include "minecraft/mod/ResourceFolderModel.h"
 #include "modplatform/flame/FlameAPI.h"
-#include "modplatform/flame/FlameModIndex.h"
+#include "modplatform/flame/FlamePackIndex.h"
 #include "modplatform/horizon/HorizonAPI.h"
 #include "modplatform/modrinth/ModrinthAPI.h"
 #include "modplatform/modrinth/ModrinthPackIndex.h"
-#include "net/ApiDownload.h"
+#include "net/ApiRequest.h"
 #include "net/HttpMetaCache.h"
 
 namespace {
@@ -79,9 +79,8 @@ QList<Task::Ptr> s_running;
 void run(const Task::Ptr& task)
 {
     s_running.append(task);
-    QObject::connect(task.get(), &Task::finished, task.get(), [raw = task.get()] {
-        s_running.removeIf([raw](const Task::Ptr& running) { return running.get() == raw; });
-    });
+    QObject::connect(task.get(), &Task::finished, task.get(),
+                     [raw = task.get()] { s_running.removeIf([raw](const Task::Ptr& running) { return running.get() == raw; }); });
     task->start();
 }
 
@@ -155,7 +154,7 @@ std::optional<ResourceRemoteInfo::Project> ResourceRemoteInfo::fromMetadata(cons
     if (cacheBaseOf(metadata->provider).isEmpty()) {
         return std::nullopt;
     }
-    const auto id = metadata->project_id.toString();
+    const auto id = metadata->projectId.toString();
     if (id.isEmpty()) {
         return std::nullopt;
     }
@@ -285,12 +284,12 @@ void ResourceRemoteInfo::fetchPlatform(ModPlatform::ResourceProvider provider, c
     }
     std::pair<Task::Ptr, QByteArray*> request;
     if (provider == ModPlatform::ResourceProvider::MODRINTH) {
-        request = ModrinthAPI().getProjects(ids);
+        request = ModrinthAPI::get().getProjects(ids);
     } else if (provider == ModPlatform::ResourceProvider::FLAME) {
         if (APPLICATION->getFlameAPIKey().isEmpty()) {
             return;
         }
-        request = FlameAPI().getProjects(ids);
+        request = FlameAPI::get().getProjects(ids);
     } else {
         return;
     }
@@ -305,7 +304,8 @@ void ResourceRemoteInfo::fetchPlatform(ModPlatform::ResourceProvider provider, c
 
     qDebug() << "Asking" << ModPlatform::ProviderCapabilities::readableName(provider) << "about" << ids.size() << "installed projects";
     QObject::connect(task.get(), &Task::failed, task.get(), [provider](const QString& reason) {
-        qWarning() << "What" << ModPlatform::ProviderCapabilities::readableName(provider) << "says of installed projects could not be read:" << reason;
+        qWarning() << "What" << ModPlatform::ProviderCapabilities::readableName(provider)
+                   << "says of installed projects could not be read:" << reason;
     });
     QObject::connect(task.get(), &Task::succeeded, task.get(), [provider, response] {
         const auto document = QJsonDocument::fromJson(*response);
@@ -321,14 +321,11 @@ void ResourceRemoteInfo::fetchPlatform(ModPlatform::ResourceProvider provider, c
         for (const auto& entry : entries) {
             auto object = entry.toObject();
             ModPlatform::IndexedPack pack;
-            try {
-                if (provider == ModPlatform::ResourceProvider::MODRINTH) {
-                    Modrinth::loadIndexedPack(pack, object);
-                } else {
-                    FlameMod::loadIndexedPack(pack, object);
-                }
-            } catch (const std::exception& e) {
-                qWarning() << "A project of" << ModPlatform::ProviderCapabilities::readableName(provider) << "could not be read:" << e.what();
+            const auto loaded = provider == ModPlatform::ResourceProvider::MODRINTH ? Modrinth::Parse::loadIndexedPack(pack, object)
+                                                                                    : Flame::Parse::loadIndexedPack(pack, object);
+            if (!loaded) {
+                qWarning() << "A project of" << ModPlatform::ProviderCapabilities::readableName(provider)
+                           << "could not be read:" << loaded.error();
                 continue;
             }
             auto info = packInfo(pack);
@@ -364,7 +361,7 @@ void ResourceRemoteInfo::fetchIcons(const QList<std::pair<QUrl, QString>>& icons
             loaded = true;
             continue;
         }
-        auto download = Net::ApiDownload::makeCached(url, entry);
+        auto download = Net::ApiRequest::makeCached(url, entry);
         QObject::connect(download.get(), &Task::succeeded, job.get(), [url, path] {
             loadIcon(url, path);
             scheduleAll();

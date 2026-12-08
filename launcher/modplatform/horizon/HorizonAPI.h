@@ -27,33 +27,38 @@
  * resource packs, shader packs and modpacks made for Horizon, Minecraft rewritten in Rust.
  *
  * The registry is one file, its index (`index.json`, docs/api/mod-index.md in horizon-rust/horizon), which lists every
- * project with every version: searching, a project's page and its versions are all read from it. It is downloaded
- * once and kept for a few minutes, so browsing makes no further requests.
+ * project with every version: searching, a project's page and its versions are all read from it. The launcher's
+ * resource pages read it for each search; the rest of the launcher (withIndex) keeps the last read for a few minutes.
  */
-class HorizonAPI : public ResourceAPI {
+class HorizonAPI final : public ResourceAPI {
    public:
+    static const HorizonAPI& get()
+    {
+        static const HorizonAPI s_instance;
+        return s_instance;
+    }
+
     static inline const QString IndexUrl = QStringLiteral("https://horizon-rust.github.io/horizon-mods/index.json");
 
     enum Sorting : unsigned int { ByRelevance, ByDownloads, ByUpdate, ByName };
 
     auto getSortingMethods() const -> QList<SortingMethod> override;
 
-    Task::Ptr searchProjects(SearchArgs&&, Callback<QList<ModPlatform::IndexedPack::Ptr>>&&) const override;
-    std::pair<Task::Ptr, QByteArray*> getProject(QString addonId, bool askRetry = true) const override;
+    Net::RPC::Spec<QList<ModPlatform::IndexedPack>> searchProjects(const SearchArgs& args) const override;
+    Net::RPC::Spec<ModPlatform::IndexedPack> getProject(const QString& id) const override;
     std::pair<Task::Ptr, QByteArray*> getProjects(QStringList addonIds) const override;
-    Task::Ptr getProjectInfo(ProjectInfoArgs&&, Callback<ModPlatform::IndexedPack::Ptr>&&, bool askRetry = true) const override;
-    Task::Ptr getProjectVersions(VersionSearchArgs&&, Callback<QVector<ModPlatform::IndexedVersion>>&&) const override;
-    Task::Ptr getDependencyVersion(DependencySearchArgs&&, Callback<ModPlatform::IndexedVersion>&&) const override;
+    Task::Ptr getProjectVersions(const VersionSearchArgs& args,
+                                 const Callback<QVector<ModPlatform::IndexedVersion>>& callbacks) const override;
+    Task::Ptr getDependencyVersion(const DependencySearchArgs& args, const Callback<ModPlatform::IndexedVersion>& callbacks) const override;
 
-    auto getSearchURL(const SearchArgs&) const -> std::optional<QString> override { return IndexUrl; }
-    auto getInfoURL(const QString&) const -> std::optional<QString> override { return IndexUrl; }
     auto getVersionsURL(const VersionSearchArgs&) const -> std::optional<QString> override { return IndexUrl; }
     auto getDependencyURL(const DependencySearchArgs&) const -> std::optional<QString> override { return std::nullopt; }
 
-    void loadIndexedPack(ModPlatform::IndexedPack&, QJsonObject&) const override;
-    ModPlatform::IndexedVersion loadIndexedPackVersion(QJsonObject&, ModPlatform::ResourceType) const override;
-    QJsonArray documentToArray(QJsonDocument&) const override;
-    void loadExtraPackInfo(ModPlatform::IndexedPack&, QJsonObject&) const override;
+    Result<ModPlatform::IndexedVersion> loadIndexedPackVersion(QJsonObject& version, ModPlatform::ResourceType type) const override;
+
+    /// The categories of the registry's mods: they are read from its index.
+    std::pair<Task::Ptr, QByteArray*> getModCategories() const override;
+    QList<ModPlatform::Category> loadModCategories(const QByteArray& response) const override;
 
     /**
      * A task that has the registry's index ready, then calls `ready` with it (before it succeeds). The index is read
@@ -75,4 +80,14 @@ class HorizonAPI : public ResourceAPI {
     static QList<ModPlatform::Category> categories(const QJsonObject& index, ModPlatform::ResourceType type);
     /// Whether a project of the index is of the kind `type` names.
     static bool isOfType(const QJsonObject& project, ModPlatform::ResourceType type);
+
+   protected:
+    QString debugName() const override { return "Horizon"; }
+
+   private:
+    /// What the project is and has: its versions, which the index lists with it.
+    static void loadPack(ModPlatform::IndexedPack& pack, const QJsonObject& project);
+    /// Its page: what it says of itself, then what the registry knows of it.
+    static void loadPackPage(ModPlatform::IndexedPack& pack, const QJsonObject& project);
+    static ModPlatform::IndexedVersion versionFrom(const QJsonObject& version);
 };

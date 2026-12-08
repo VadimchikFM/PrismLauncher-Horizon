@@ -58,7 +58,7 @@ class HorizonVersionList : public BaseVersionList {
     static HorizonVersionList* shared();
 
     Task::Ptr getLoadTask(bool forceReload = false) override;
-    bool isLoaded() override { return m_loaded; }
+    bool isLoaded() const override { return m_loaded; }
     const BaseVersion::Ptr at(int i) const override;
     int count() const override;
     void sortVersions() override {}

@@ -30,21 +30,38 @@
 #include "minecraft/PackProfile.h"
 #include "settings/INISettingsObject.h"
 
+HorizonPackCreationTask::HorizonPackCreationTask(QString pack, QString minecraft)
+    : m_pack(std::move(pack)), m_minecraft(std::move(minecraft))
+{}
+
+HorizonPackCreationTask::~HorizonPackCreationTask() = default;
+
 bool HorizonPackCreationTask::abort()
 {
     // What installs the pack's mods stops too; the task itself ends as any instance creation does
+    m_aborted = true;
     if (m_backend != nullptr) {
         m_backend->abort();
     }
-    return InstanceCreationTask::abort();
+    return InstanceTask::abort();
 }
 
-std::unique_ptr<MinecraftInstance> HorizonPackCreationTask::createInstance()
+void HorizonPackCreationTask::executeTask()
+{
+    setAbortable(true);
+    if (createInstance()) {
+        // Then the game's files, as for any new instance
+        downloadFiles(m_instance.get());
+    }
+}
+
+bool HorizonPackCreationTask::createInstance()
 {
     setStatus(tr("Creating an instance for the modpack %1").arg(m_pack));
 
-    auto inst = std::make_unique<MinecraftInstance>(m_globalSettings, std::make_unique<INISettingsObject>(FS::PathCombine(m_stagingPath, "instance.cfg")),
-                                                    m_stagingPath);
+    m_instance = std::make_unique<MinecraftInstance>(
+        m_globalSettings, std::make_unique<INISettingsObject>(FS::PathCombine(m_stagingPath, "instance.cfg")), m_stagingPath);
+    auto* inst = m_instance.get();
     {
         SettingsObject::Lock lock(inst->settings());
         auto components = inst->getPackProfile();
@@ -53,12 +70,14 @@ std::unique_ptr<MinecraftInstance> HorizonPackCreationTask::createInstance()
         HorizonComponent::install(components, {});
         inst->setName(name());
         inst->setIconKey(m_instIcon);
+
+        components->saveNow();
     }
 
     const auto gameDir = QDir(inst->gameRoot()).absolutePath();
     if (!FS::ensureFolderPathExists(gameDir)) {
-        setError(tr("Could not create the folder %1").arg(gameDir));
-        return nullptr;
+        emitFailed(tr("Could not create the folder %1").arg(gameDir));
+        return false;
     }
 
     // Horizon's launcher installs the pack: its mods, from the registry, each one checked
@@ -87,12 +106,13 @@ std::unique_ptr<MinecraftInstance> HorizonPackCreationTask::createInstance()
         m_backend = nullptr;
     }
     setDetails({});
-    if (m_abort) {
-        return nullptr;
+    if (m_aborted) {
+        emitAborted();
+        return false;
     }
     if (!succeeded) {
-        setError(tr("Horizon's launcher could not install the modpack: %1").arg(error));
-        return nullptr;
+        emitFailed(tr("Horizon's launcher could not install the modpack: %1").arg(error));
+        return false;
     }
 
     // {"pack": "atomic_industry", "version": "1.0.0", "mods": [...], "home": "<game folder>/horizon-packs/<id>/home"}
@@ -101,8 +121,8 @@ std::unique_ptr<MinecraftInstance> HorizonPackCreationTask::createInstance()
     const auto home = QDir(QJsonDocument::fromJson(output).object().value("home").toString()).absolutePath();
     const auto relative = game.relativeFilePath(home);
     if (!QFileInfo(home).isDir() || relative.startsWith("..") || QDir::isAbsolutePath(relative)) {
-        setError(tr("Horizon's launcher installed the modpack, but not where it could be found (%1).").arg(home));
-        return nullptr;
+        emitFailed(tr("Horizon's launcher installed the modpack, but not where it could be found (%1).").arg(home));
+        return false;
     }
     setStatus(tr("Moving the modpack into the instance..."));
     for (const auto& entry : QDir(home).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)) {
@@ -110,13 +130,13 @@ std::unique_ptr<MinecraftInstance> HorizonPackCreationTask::createInstance()
         // What the launcher wrote beside the pack (its browser's list) gives way to the pack's own
         FS::deletePath(target);
         if (!QDir().rename(entry.absoluteFilePath(), target)) {
-            setError(tr("Could not move %1 into the instance.").arg(entry.fileName()));
-            return nullptr;
+            emitFailed(tr("Could not move %1 into the instance.").arg(entry.fileName()));
+            return false;
         }
     }
     FS::deletePath(game.filePath("horizon-packs"));
     // Its native mods, where the instance's Mods page keeps them
     HorizonMods::adoptNativeMods(gameDir);
 
-    return inst;
+    return true;
 }

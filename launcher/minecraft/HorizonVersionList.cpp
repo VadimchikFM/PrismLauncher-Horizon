@@ -78,8 +78,8 @@ class LoadTask : public Task {
             return;
         }
         m_asset.prepend("horizon-");
-        m_versions.append(std::make_shared<HorizonVersion>(HorizonVersion::Latest, HorizonVersion::displayName(HorizonVersion::Latest),
-                                                           tr("nightly")));
+        m_versions.append(
+            std::make_shared<HorizonVersion>(HorizonVersion::Latest, HorizonVersion::displayName(HorizonVersion::Latest), tr("nightly")));
         fetch(1);
     }
 
@@ -89,7 +89,7 @@ class LoadTask : public Task {
         m_page = page;
         setStatus(tr("Reading Horizon's releases..."));
         setProgress(page - 1, MaxPages);
-        auto [download, bytes] = Net::Download::makeByteArray(QUrl(ReleasesUrl.arg(page)));
+        auto [download, bytes] = Net::Request::makeByteArray(QUrl(ReleasesUrl.arg(page)));
         m_download = download;
         m_bytes = bytes;
         m_job = makeShared<NetJob>(QString("Horizon::Releases"), APPLICATION->network());
@@ -137,7 +137,8 @@ class LoadTask : public Task {
             }
             const auto published = release.value("published_at").toString().left(10);
             const auto type = tag.startsWith("nightly") ? tr("nightly") : tr("release");
-            m_versions.append(std::make_shared<HorizonVersion>(tag, tag, published.isEmpty() ? type : QString("%1, %2").arg(type, published)));
+            m_versions.append(
+                std::make_shared<HorizonVersion>(tag, tag, published.isEmpty() ? type : QString("%1, %2").arg(type, published)));
         }
         if (releases.size() == 100 && m_page < MaxPages) {
             fetch(m_page + 1);
@@ -158,7 +159,7 @@ class LoadTask : public Task {
     int m_page = 0;
     QList<BaseVersion::Ptr> m_versions;
     NetJob::Ptr m_job;
-    Net::Download::Ptr m_download;
+    Net::Request::Ptr m_download;
     QByteArray* m_bytes = nullptr;
 };
 

@@ -252,9 +252,8 @@ void HorizonRegistryBrowser::buildFilters()
             }
         }
         auto slugs = uses.keys();
-        std::sort(slugs.begin(), slugs.end(), [&uses](const QString& a, const QString& b) {
-            return uses[a] != uses[b] ? uses[a] > uses[b] : a < b;
-        });
+        std::sort(slugs.begin(), slugs.end(),
+                  [&uses](const QString& a, const QString& b) { return uses[a] != uses[b] ? uses[a] > uses[b] : a < b; });
         for (const auto& slug : slugs.mid(0, limit)) {
             auto* box = new QCheckBox(QString("%1 (%2)").arg(tags ? "#" + slug : label(slug)).arg(uses[slug]), this);
             box->setProperty("slug", slug);
@@ -384,7 +383,7 @@ void HorizonRegistryBrowser::fetchIcons()
         if (!project.icon.startsWith("https://") || QFileInfo(path).isFile()) {
             continue;
         }
-        auto download = Net::Download::makeFile(QUrl(project.icon), path);
+        auto download = Net::Request::makeFile(QUrl(project.icon), path);
         const auto id = project.id;
         connect(download.get(), &Task::succeeded, this, [this, id, path] {
             for (int row = 0; row < m_list->count(); row++) {

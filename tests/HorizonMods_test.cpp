@@ -71,7 +71,10 @@ class HorizonModsTest : public QObject {
                         { "mixins/" + id.toUtf8() + "/horizon-mixin.toml", "[mod]\n" } });
     }
 
-    static QByteArray switches(const QString& gameDir) { return FS::read(QDir(gameDir).filePath("horizon-mods.txt")); }
+    static QByteArray switches(const QString& gameDir)
+    {
+        return FS::read(QDir(gameDir).filePath("horizon-mods.txt")).value_or(QByteArray());
+    }
 
     static HorizonMods::Mod find(const QString& gameDir, const QString& id)
     {
@@ -95,7 +98,7 @@ class HorizonModsTest : public QObject {
         Mod gems(content);
         QCOMPARE(gems.type(), ResourceType::ZIPFILE);
         QVERIFY(ModUtils::process(gems, ModUtils::ProcessingLevel::Full));
-        QCOMPARE(gems.mod_id(), QString("gems"));
+        QCOMPARE(gems.modId(), QString("gems"));
         QCOMPARE(gems.name(), QString("Gems"));
         QCOMPARE(gems.version(), QString("1.2.0"));
         QCOMPARE(gems.authors(), QStringList{ "Alex" });
@@ -106,7 +109,7 @@ class HorizonModsTest : public QObject {
         QCOMPARE(zoom.type(), ResourceType::ZIPFILE);
         QVERIFY(!zoom.enabled());
         QVERIFY(ModUtils::process(zoom, ModUtils::ProcessingLevel::Full));
-        QCOMPARE(zoom.mod_id(), QString("zoom"));
+        QCOMPARE(zoom.modId(), QString("zoom"));
         QCOMPARE(zoom.version(), QString("2.0.0"));
     }
 
@@ -126,7 +129,7 @@ class HorizonModsTest : public QObject {
         makeContentMod(mods.filePath("gems-1.2.0.hmod"), "gems", "Gems", "1.2.0");
         makeNativeMod(mods.filePath("zoom-2.0.0.hnmod"), "zoom", "2.0.0");
         makeNativeMod(mods.filePath("minimap-1.0.0.hnmod.disabled"), "minimap", "1.0.0");
-        FS::write(mods.filePath("lamps/horizon-mod.toml"), "id = \"lamps\"\nversion = \"0.1.0\"\n");
+        QVERIFY(FS::write(mods.filePath("lamps/horizon-mod.toml"), "id = \"lamps\"\nversion = \"0.1.0\"\n"));
 
         QCOMPARE(HorizonMods::scan(gameDir).size(), qsizetype(4));
         QCOMPARE(find(gameDir, "gems").name, QString("Gems"));
@@ -137,7 +140,7 @@ class HorizonModsTest : public QObject {
         QCOMPARE(find(gameDir, "lamps").version, QString("0.1.0"));
 
         // Horizon's switches: a line per mod, the game's other lines left alone
-        FS::write(QDir(gameDir).filePath("horizon-mods.txt"), "showTips:true\nmod.other:true\n");
+        QVERIFY(FS::write(QDir(gameDir).filePath("horizon-mods.txt"), "showTips:true\nmod.other:true\n"));
         QVERIFY(!HorizonMods::switchState(gameDir, "gems").has_value());
         QString error;
         QVERIFY(HorizonMods::setEnabled(gameDir, "gems", true, &error));
@@ -188,10 +191,10 @@ class HorizonModsTest : public QObject {
         makeNativeMod(native.filePath("fps_overlay.hnmod"), "fps_overlay", "2.0.0");
         // A mod the launcher already has stays where it is, once
         makeNativeMod(mods.filePath("fps_overlay-2.0.0.hnmod"), "fps_overlay", "2.0.0");
-        FS::write(QDir(gameDir).filePath("mod-browser.json"),
-                  R"({"entries": [{"source": "horizon", "project": "zoom", "slug": "zoom", "title": "Zoom", "kind": "mod",
+        QVERIFY(FS::write(QDir(gameDir).filePath("mod-browser.json"),
+                          R"({"entries": [{"source": "horizon", "project": "zoom", "slug": "zoom", "title": "Zoom", "kind": "mod",
                       "version": "2.0.0", "number": "2.0.0", "file": "horizon-native-mods/zoom.hnmod",
-                      "checksum": "SHA-256:49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127"}]})");
+                      "checksum": "SHA-256:49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127"}]})"));
 
         HorizonMods::adoptNativeMods(gameDir);
 
@@ -201,7 +204,7 @@ class HorizonModsTest : public QObject {
         QCOMPARE(HorizonMods::scan(gameDir).size(), qsizetype(2));
 
         // Where it came from: the launcher's metadata, so the Mods page shows it as installed from Horizon's registry
-        const auto metadata = QString::fromUtf8(FS::read(mods.filePath(".index/zoom.pw.toml")));
+        const auto metadata = QString::fromUtf8(FS::read(mods.filePath(".index/zoom.pw.toml")).value_or(QByteArray()));
         QVERIFY2(metadata.contains("[update.horizon]"), qPrintable(metadata));
         QVERIFY(metadata.contains("project-id = 'zoom'") || metadata.contains("project-id = \"zoom\""));
         QVERIFY(metadata.contains("zoom.hnmod"));
@@ -240,10 +243,10 @@ class HorizonModsTest : public QObject {
         const auto& version = pack->versions.first();
         // The version is named by its number, and says the Horizon it was made for
         QCOMPARE(version.fileId.toString(), QString("2.0.0"));
-        QCOMPARE(version.version_number, QString("2.0.0"));
+        QCOMPARE(version.versionNumber, QString("2.0.0"));
         QVERIFY2(version.version.startsWith("2.0.0 (") && version.version.contains("6f8c7a0"), qPrintable(version.version));
         QCOMPARE(version.mcVersion, QStringList{ "26.3" });
-        QCOMPARE(version.hash_type, QString("sha256"));
+        QCOMPARE(version.hashType, QString("sha256"));
         QCOMPARE(version.hash, QString("49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127"));
         QCOMPARE(version.fileName, QString("zoom-2.0.0.hnmod"));
         QVERIFY(version.loaders & ModPlatform::Horizon);
@@ -271,8 +274,8 @@ class HorizonModsTest : public QObject {
         auto read = Packwiz::V1::getIndexForMod(indexDir, QString("zoom"));
         QVERIFY(read.isValid());
         QCOMPARE(read.provider, ModPlatform::ResourceProvider::HORIZON);
-        QCOMPARE(read.project_id.toString(), QString("zoom"));
-        QCOMPARE(read.file_id.toString(), QString("2.0.0"));
+        QCOMPARE(read.projectId.toString(), QString("zoom"));
+        QCOMPARE(read.fileId.toString(), QString("2.0.0"));
         QCOMPARE(read.filename, QString("zoom-2.0.0.hnmod"));
     }
 
@@ -355,7 +358,8 @@ class HorizonModsTest : public QObject {
         if (!context.isLegacyArch()) {
             QSKIP("Mojang names the natives of other architectures than x86 and x86_64 by the architecture too");
         }
-        QVERIFY(library->isActive(context));
+        QVERIFY2(library.has_value(), qPrintable(library.error_or(QString())));
+        QVERIFY((*library)->isActive(context));
 
         // What a launch checked stays what counts
         settings.set("JavaArchitecture", "32");

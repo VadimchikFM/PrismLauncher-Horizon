@@ -37,6 +37,7 @@
 #include "ui_CustomPage.h"
 
 #include <QTabBar>
+#include <utility>
 
 #include "Application.h"
 #include "Filter.h"
@@ -47,34 +48,34 @@
 #include "minecraft/VanillaInstanceCreationTask.h"
 #include "ui/dialogs/NewInstanceDialog.h"
 
-CustomPage::CustomPage(NewInstanceDialog* dialog, QWidget* parent) : QWidget(parent), dialog(dialog), ui(new Ui::CustomPage)
+CustomPage::CustomPage(NewInstanceDialog* dialog, QWidget* parent) : QWidget(parent), m_dialog(dialog), m_ui(new Ui::CustomPage)
 {
-    ui->setupUi(this);
-    connect(ui->versionList, &VersionSelectWidget::selectedVersionChanged, this, &CustomPage::setSelectedVersion);
+    m_ui->setupUi(this);
+    connect(m_ui->versionList, &VersionSelectWidget::selectedVersionChanged, this, &CustomPage::setSelectedVersion);
     filterChanged();
-    connect(ui->alphaFilter, &QCheckBox::stateChanged, this, &CustomPage::filterChanged);
-    connect(ui->betaFilter, &QCheckBox::stateChanged, this, &CustomPage::filterChanged);
-    connect(ui->snapshotFilter, &QCheckBox::stateChanged, this, &CustomPage::filterChanged);
-    connect(ui->releaseFilter, &QCheckBox::stateChanged, this, &CustomPage::filterChanged);
-    connect(ui->experimentsFilter, &QCheckBox::stateChanged, this, &CustomPage::filterChanged);
-    connect(ui->refreshBtn, &QPushButton::clicked, this, &CustomPage::refresh);
+    connect(m_ui->alphaFilter, &QCheckBox::checkStateChanged, this, &CustomPage::filterChanged);
+    connect(m_ui->betaFilter, &QCheckBox::checkStateChanged, this, &CustomPage::filterChanged);
+    connect(m_ui->snapshotFilter, &QCheckBox::checkStateChanged, this, &CustomPage::filterChanged);
+    connect(m_ui->releaseFilter, &QCheckBox::checkStateChanged, this, &CustomPage::filterChanged);
+    connect(m_ui->experimentsFilter, &QCheckBox::checkStateChanged, this, &CustomPage::filterChanged);
+    connect(m_ui->refreshBtn, &QPushButton::clicked, this, &CustomPage::refresh);
 
-    connect(ui->loaderVersionList, &VersionSelectWidget::selectedVersionChanged, this, &CustomPage::setSelectedLoaderVersion);
-    connect(ui->noneFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->forgeFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->fabricFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->quiltFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->liteLoaderFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->horizonFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
-    connect(ui->loaderRefreshBtn, &QPushButton::clicked, this, &CustomPage::loaderRefresh);
+    connect(m_ui->loaderVersionList, &VersionSelectWidget::selectedVersionChanged, this, &CustomPage::setSelectedLoaderVersion);
+    connect(m_ui->noneFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->forgeFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->fabricFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->quiltFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->liteLoaderFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->horizonFilter, &QRadioButton::toggled, this, &CustomPage::loaderFilterChanged);
+    connect(m_ui->loaderRefreshBtn, &QPushButton::clicked, this, &CustomPage::loaderRefresh);
 }
 
 void CustomPage::openedImpl()
 {
-    if (!initialized) {
+    if (!m_initialized) {
         auto vlist = APPLICATION->metadataIndex()->get("net.minecraft");
-        ui->versionList->initialize(vlist.get());
-        initialized = true;
+        m_ui->versionList->initialize(vlist.get());
+        m_initialized = true;
     } else {
         suggestCurrent();
     }
@@ -82,31 +83,37 @@ void CustomPage::openedImpl()
 
 void CustomPage::refresh()
 {
-    ui->versionList->loadList(true);
+    m_ui->versionList->loadList(true);
 }
 
 void CustomPage::loaderRefresh()
 {
-    if (ui->noneFilter->isChecked())
+    if (m_ui->noneFilter->isChecked()) {
         return;
-    ui->loaderVersionList->loadList(true);
+    }
+    m_ui->loaderVersionList->loadList(true);
 }
 
 void CustomPage::filterChanged()
 {
     QStringList out;
-    if (ui->alphaFilter->isChecked())
+    if (m_ui->alphaFilter->isChecked()) {
         out << "(alpha)";
-    if (ui->betaFilter->isChecked())
+    }
+    if (m_ui->betaFilter->isChecked()) {
         out << "(beta)";
-    if (ui->snapshotFilter->isChecked())
+    }
+    if (m_ui->snapshotFilter->isChecked()) {
         out << "(snapshot)";
-    if (ui->releaseFilter->isChecked())
+    }
+    if (m_ui->releaseFilter->isChecked()) {
         out << "(release)";
-    if (ui->experimentsFilter->isChecked())
+    }
+    if (m_ui->experimentsFilter->isChecked()) {
         out << "(experiment)";
+    }
     auto regexp = out.join('|');
-    ui->versionList->setFilter(BaseVersionList::TypeRole, Filters::regexp(QRegularExpression(regexp)));
+    m_ui->versionList->setFilter(BaseVersionList::TypeRole, Filters::regexp(QRegularExpression(regexp)));
 }
 
 void CustomPage::loaderFilterChanged()
@@ -115,70 +122,73 @@ void CustomPage::loaderFilterChanged()
     if (m_selectedVersion) {
         minecraftVersion = m_selectedVersion->descriptor();
     } else {
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
-        ui->loaderVersionList->setEmptyString(tr("No Minecraft version is selected."));
-        ui->loaderVersionList->setEmptyMode(VersionListView::String);
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
+        m_ui->loaderVersionList->setEmptyString(tr("No Minecraft version is selected."));
+        m_ui->loaderVersionList->setEmptyMode(VersionListView::String);
         return;
     }
-    if (ui->noneFilter->isChecked()) {
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
-        ui->loaderVersionList->setEmptyString(tr("No mod loader is selected."));
-        ui->loaderVersionList->setEmptyMode(VersionListView::String);
+    if (m_ui->noneFilter->isChecked()) {
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
+        m_ui->loaderVersionList->setEmptyString(tr("No mod loader is selected."));
+        m_ui->loaderVersionList->setEmptyMode(VersionListView::String);
         // The list was empty before and is empty now, so nothing else says that the choice changed
         suggestCurrent();
         return;
-    } else if (ui->horizonFilter->isChecked()) {
+    } else if (m_ui->horizonFilter->isChecked()) {
         // Horizon is the game itself, rewritten in Rust, for one Minecraft version. Its versions are its releases on
         // GitHub, and the first of the list is "the newest", which the launcher keeps up to date.
         const QString horizonVersion = horizonMinecraftVersion();
         m_selectedLoader = "horizon";
         if (minecraftVersion != horizonVersion) {
-            ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
-            ui->loaderVersionList->setEmptyString(tr("Horizon plays Minecraft %1 only.\nSelect that version above.").arg(horizonVersion));
-            ui->loaderVersionList->setEmptyMode(VersionListView::String);
+            m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // empty list
+            m_ui->loaderVersionList->setEmptyString(tr("Horizon plays Minecraft %1 only.\nSelect that version above.").arg(horizonVersion));
+            m_ui->loaderVersionList->setEmptyMode(VersionListView::String);
             suggestCurrent();
             return;
         }
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
-        ui->loaderVersionList->initialize(HorizonVersionList::shared());
-        ui->loaderVersionList->selectRecommended();
-        ui->loaderVersionList->setEmptyString(tr("Horizon's versions could not be listed.\nThe instance will play the newest one."));
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
+        m_ui->loaderVersionList->initialize(HorizonVersionList::shared());
+        m_ui->loaderVersionList->selectRecommended();
+        m_ui->loaderVersionList->setEmptyString(tr("Horizon's versions could not be listed.\nThe instance will play the newest one."));
         suggestCurrent();
         return;
-    } else if (ui->neoForgeFilter->isChecked()) {
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
+    }
+    if (m_ui->neoForgeFilter->isChecked()) {
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
         m_selectedLoader = "net.neoforged";
-    } else if (ui->forgeFilter->isChecked()) {
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
+    } else if (m_ui->forgeFilter->isChecked()) {
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
         m_selectedLoader = "net.minecraftforge";
-    } else if (ui->fabricFilter->isChecked()) {
+    } else if (m_ui->fabricFilter->isChecked()) {
         // FIXME: dirty hack because the launcher is unaware of Fabric's dependencies
-        if (Version(minecraftVersion) >= Version("1.14"))  // Fabric/Quilt supported
-            ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
-        else                                                                                   // Fabric/Quilt unsupported
-            ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // clear list
+        if (Version(minecraftVersion) >= Version("1.14")) {  // Fabric/Quilt supported
+            m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
+        } else {                                                                                 // Fabric/Quilt unsupported
+            m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // clear list
+        }
         m_selectedLoader = "net.fabricmc.fabric-loader";
-    } else if (ui->quiltFilter->isChecked()) {
+    } else if (m_ui->quiltFilter->isChecked()) {
         // FIXME: dirty hack because the launcher is unaware of Quilt's dependencies (same as Fabric)
-        if (Version(minecraftVersion) >= Version("1.14"))  // Fabric/Quilt supported
-            ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
-        else                                                                                   // Fabric/Quilt unsupported
-            ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // clear list
+        if (Version(minecraftVersion) >= Version("1.14")) {  // Fabric/Quilt supported
+            m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "");
+        } else {                                                                                 // Fabric/Quilt unsupported
+            m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, "AAA");  // clear list
+        }
         m_selectedLoader = "org.quiltmc.quilt-loader";
-    } else if (ui->liteLoaderFilter->isChecked()) {
-        ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
+    } else if (m_ui->liteLoaderFilter->isChecked()) {
+        m_ui->loaderVersionList->setExactFilter(BaseVersionList::ParentVersionRole, minecraftVersion);
         m_selectedLoader = "com.mumfrey.liteloader";
     }
 
     auto vlist = APPLICATION->metadataIndex()->get(m_selectedLoader);
-    ui->loaderVersionList->initialize(vlist.get());
-    ui->loaderVersionList->selectRecommended();
-    ui->loaderVersionList->setEmptyString(tr("No versions are currently available for Minecraft %1").arg(minecraftVersion));
+    m_ui->loaderVersionList->initialize(vlist.get());
+    m_ui->loaderVersionList->selectRecommended();
+    m_ui->loaderVersionList->setEmptyString(tr("No versions are currently available for Minecraft %1").arg(minecraftVersion));
 }
 
 CustomPage::~CustomPage()
 {
-    delete ui;
+    delete m_ui;
 }
 
 QString CustomPage::horizonMinecraftVersion() const
@@ -193,7 +203,7 @@ bool CustomPage::shouldDisplay() const
 
 void CustomPage::retranslate()
 {
-    ui->retranslateUi(this);
+    m_ui->retranslateUi(this);
 }
 
 BaseVersion::Ptr CustomPage::selectedVersion() const
@@ -211,6 +221,26 @@ QString CustomPage::selectedLoader() const
     return m_selectedLoader;
 }
 
+QString CustomPage::selectedLoaderName() const
+{
+    if (m_ui->neoForgeFilter->isChecked()) {
+        return m_ui->neoForgeFilter->text();
+    }
+    if (m_ui->forgeFilter->isChecked()) {
+        return m_ui->forgeFilter->text();
+    }
+    if (m_ui->fabricFilter->isChecked()) {
+        return m_ui->fabricFilter->text();
+    }
+    if (m_ui->quiltFilter->isChecked()) {
+        return m_ui->quiltFilter->text();
+    }
+    if (m_ui->liteLoaderFilter->isChecked()) {
+        return m_ui->liteLoaderFilter->text();
+    }
+    return QString();
+}
+
 void CustomPage::suggestCurrent()
 {
     if (!isOpened) {
@@ -218,37 +248,37 @@ void CustomPage::suggestCurrent()
     }
 
     if (!m_selectedVersion) {
-        dialog->setSuggestedPack();
+        m_dialog->setSuggestedPack();
         return;
     }
 
-    if (ui->horizonFilter->isChecked() && m_selectedVersion->descriptor() == horizonMinecraftVersion()) {
+    if (m_ui->horizonFilter->isChecked() && m_selectedVersion->descriptor() == horizonMinecraftVersion()) {
         // The same instance as without a loader, launched with Horizon
         auto task = new VanillaCreationTask(m_selectedVersion);
         // The version picked in the list, as a loader's is; none (the list did not load): the newest
-        const auto horizon = ui->loaderVersionList->selectedVersion();
+        const auto horizon = m_ui->loaderVersionList->selectedVersion();
         task->setUseHorizon(true, horizon ? horizon->descriptor() : QString());
-        dialog->setSuggestedPack(QString("Horizon %1").arg(m_selectedVersion->descriptor()), task);
+        m_dialog->setSuggestedPack(QString("Horizon %1").arg(m_selectedVersion->descriptor()), task);
     }
     // There isn't a selected version if the version list is empty
-    else if (ui->loaderVersionList->selectedVersion() == nullptr)
-        dialog->setSuggestedPack(m_selectedVersion->descriptor(), new VanillaCreationTask(m_selectedVersion));
-    else {
-        dialog->setSuggestedPack(m_selectedVersion->descriptor(),
-                                 new VanillaCreationTask(m_selectedVersion, m_selectedLoader, m_selectedLoaderVersion));
+    else if (m_ui->loaderVersionList->selectedVersion() == nullptr) {
+        m_dialog->setSuggestedPack(m_selectedVersion->descriptor(), new VanillaCreationTask(m_selectedVersion));
+    } else {
+        QString suggestedName = QString("%1 %2").arg(m_selectedVersion->descriptor(), selectedLoaderName());
+        m_dialog->setSuggestedPack(suggestedName, new VanillaCreationTask(m_selectedVersion, m_selectedLoader, m_selectedLoaderVersion));
     }
-    dialog->setSuggestedIcon(ui->horizonFilter->isChecked() ? "horizon" : "default");
+    m_dialog->setSuggestedIcon(m_ui->horizonFilter->isChecked() ? "horizon" : "default");
 }
 
 void CustomPage::setSelectedVersion(BaseVersion::Ptr version)
 {
-    m_selectedVersion = version;
+    m_selectedVersion = std::move(version);
     suggestCurrent();
     loaderFilterChanged();
 }
 
 void CustomPage::setSelectedLoaderVersion(BaseVersion::Ptr version)
 {
-    m_selectedLoaderVersion = version;
+    m_selectedLoaderVersion = std::move(version);
     suggestCurrent();
 }

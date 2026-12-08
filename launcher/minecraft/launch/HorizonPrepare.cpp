@@ -141,10 +141,8 @@ void HorizonPrepare::askPreparer()
 
         // The resources depend on the build and on the Minecraft version, not on the instance: every instance shares
         // them. A build that writes another layout gets a folder of its own, so two builds don't prepare over each other.
-        const auto layout = QString("%1-s%2-o%3")
-                                .arg(m_minecraft)
-                                .arg(reply.value("schema").toInt())
-                                .arg(reply.value("output_version").toInt());
+        const auto layout =
+            QString("%1-s%2-o%3").arg(m_minecraft).arg(reply.value("schema").toInt()).arg(reply.value("output_version").toInt());
         m_context->resourcesDir = FS::PathCombine(Horizon::rootDir(), "resources", layout);
 
         askClient();
@@ -168,25 +166,24 @@ void HorizonPrepare::askClient()
 void HorizonPrepare::checkResources()
 {
     setStatus(tr("Checking Horizon's resources..."));
-    runProgram(
-        m_context->preparePath, { "--check", "--output", m_context->resourcesDir },
-        [this](int exitCode, const QByteArray& out, const QByteArray& err) {
-            if (exitCode == 0) {
-                finish();
-                return;
-            }
-            if (exitCode != 1) {
-                fail(tr("Could not check Horizon's resources: %1").arg(lastLine(err)));
-                return;
-            }
-            // Exit code 1: each gap is a line on stdout, or stderr says why it can't check. Preparing fills both.
-            emit logLine(tr("Horizon's resources have to be prepared:"), MessageLevel::Launcher);
-            for (const auto& gap : lines(out.isEmpty() ? err : out)) {
-                emit logLine("  " + gap, MessageLevel::Launcher);
-            }
-            // From the event loop: preparing shows a progress dialog, which stays until this step ends.
-            QMetaObject::invokeMethod(this, [this] { prepareResources(); }, Qt::QueuedConnection);
-        });
+    runProgram(m_context->preparePath, { "--check", "--output", m_context->resourcesDir },
+               [this](int exitCode, const QByteArray& out, const QByteArray& err) {
+                   if (exitCode == 0) {
+                       finish();
+                       return;
+                   }
+                   if (exitCode != 1) {
+                       fail(tr("Could not check Horizon's resources: %1").arg(lastLine(err)));
+                       return;
+                   }
+                   // Exit code 1: each gap is a line on stdout, or stderr says why it can't check. Preparing fills both.
+                   emit logLine(tr("Horizon's resources have to be prepared:"), MessageLevel::Launcher);
+                   for (const auto& gap : lines(out.isEmpty() ? err : out)) {
+                       emit logLine("  " + gap, MessageLevel::Launcher);
+                   }
+                   // From the event loop: preparing shows a progress dialog, which stays until this step ends.
+                   QMetaObject::invokeMethod(this, [this] { prepareResources(); }, Qt::QueuedConnection);
+               });
 }
 
 void HorizonPrepare::prepareResources()
@@ -214,9 +211,9 @@ void HorizonPrepare::prepareResources()
         return;
     }
 
-    emit logLine(tr("Preparing Horizon's resources from this launcher's Minecraft %1 files. The first time takes a few minutes.")
-                     .arg(m_minecraft),
-                 MessageLevel::Launcher);
+    emit logLine(
+        tr("Preparing Horizon's resources from this launcher's Minecraft %1 files. The first time takes a few minutes.").arg(m_minecraft),
+        MessageLevel::Launcher);
     emit logLine("  " + m_context->preparePath + " " + arguments.join(' ') + "\n", MessageLevel::Launcher);
     setStatus(tr("Preparing Horizon's resources..."));
     setProgress(0, 1000);
@@ -309,7 +306,8 @@ void HorizonPrepare::prepareFinished(int exitCode, QProcess::ExitStatus status)
     }
     auto reason = m_prepareError;
     if (reason.isEmpty()) {
-        reason = status == QProcess::NormalExit ? tr("horizon-prepare ended with exit code %1").arg(exitCode) : tr("horizon-prepare crashed");
+        reason =
+            status == QProcess::NormalExit ? tr("horizon-prepare ended with exit code %1").arg(exitCode) : tr("horizon-prepare crashed");
     }
     fail(tr("Could not prepare Horizon's resources: %1").arg(reason));
 }

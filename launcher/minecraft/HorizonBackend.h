@@ -22,7 +22,7 @@
 #include <QProcess>
 #include <QStringList>
 
-#include "net/Download.h"
+#include "net/Request.h"
 #include "tasks/Task.h"
 
 /**
@@ -90,7 +90,7 @@ class HorizonBackend : public QObject {
     bool m_busy = false;
 
     Task::Ptr m_task;
-    Net::Download::Ptr m_download;
+    Net::Request::Ptr m_download;
     QByteArray* m_downloaded = nullptr;
 
     /// The program installed before this run, if any.

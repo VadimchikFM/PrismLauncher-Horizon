@@ -35,7 +35,7 @@ class HorizonModFolderModel : public ModFolderModel {
 
    public:
     /// After the columns of any mod list: whether the game is built with the mod
-    enum HorizonColumns { BuildColumn = ModFolderModel::NUM_COLUMNS, NUM_HORIZON_COLUMNS };
+    enum HorizonColumns : std::uint8_t { BuildColumn = ModFolderModel::NumColumns, NumHorizonColumns };
 
     /// Where a mod stands with the game built last (Build Horizon on the Mods page builds it).
     enum class BuildState {
@@ -51,7 +51,7 @@ class HorizonModFolderModel : public ModFolderModel {
         Off,
     };
 
-    HorizonModFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent = nullptr);
+    HorizonModFolderModel(const QDir& dir, MinecraftInstance* instance, bool isIndexed, bool createDir, QObject* parent = nullptr);
 
     QString id() const override { return "horizonmods"; }
 

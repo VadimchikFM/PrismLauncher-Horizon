@@ -48,81 +48,10 @@ static inline QString metaEntryBase()
 {
     return "HorizonPacks";
 }
+
+ModPage* createModPage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+ResourcePackResourcePage* createResourcePackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
+ShaderPackResourcePage* createShaderPackResourcePage(ResourceDownloadDialog* dialog, BaseInstance& instance);
 }  // namespace Horizon
-
-class HorizonModPage : public ModPage {
-    Q_OBJECT
-
-   public:
-    static HorizonModPage* create(ModDownloadDialog* dialog, BaseInstance& instance)
-    {
-        return ModPage::create<HorizonModPage>(dialog, instance);
-    }
-
-    HorizonModPage(ModDownloadDialog* dialog, BaseInstance& instance);
-    ~HorizonModPage() override = default;
-
-    bool shouldDisplay() const override;
-
-    inline auto displayName() const -> QString override { return Horizon::displayName(); }
-    inline auto icon() const -> QIcon override { return Horizon::icon(); }
-    inline auto id() const -> QString override { return Horizon::id(); }
-    inline auto debugName() const -> QString override { return Horizon::debugName(); }
-    inline auto metaEntryBase() const -> QString override { return Horizon::metaEntryBase(); }
-
-    inline auto helpPage() const -> QString override { return ""; }
-
-    std::unique_ptr<ModFilterWidget> createFilterWidget() override;
-
-   protected:
-    void prepareProviderCategories() override;
-    Task::Ptr m_categoriesTask;
-};
-
-class HorizonResourcePackPage : public ResourcePackResourcePage {
-    Q_OBJECT
-
-   public:
-    static HorizonResourcePackPage* create(ResourcePackDownloadDialog* dialog, BaseInstance& instance)
-    {
-        return ResourcePackResourcePage::create<HorizonResourcePackPage>(dialog, instance);
-    }
-
-    HorizonResourcePackPage(ResourcePackDownloadDialog* dialog, BaseInstance& instance);
-    ~HorizonResourcePackPage() override = default;
-
-    bool shouldDisplay() const override;
-
-    inline auto displayName() const -> QString override { return Horizon::displayName(); }
-    inline auto icon() const -> QIcon override { return Horizon::icon(); }
-    inline auto id() const -> QString override { return Horizon::id(); }
-    inline auto debugName() const -> QString override { return Horizon::debugName(); }
-    inline auto metaEntryBase() const -> QString override { return Horizon::metaEntryBase(); }
-
-    inline auto helpPage() const -> QString override { return ""; }
-};
-
-class HorizonShaderPackPage : public ShaderPackResourcePage {
-    Q_OBJECT
-
-   public:
-    static HorizonShaderPackPage* create(ShaderPackDownloadDialog* dialog, BaseInstance& instance)
-    {
-        return ShaderPackResourcePage::create<HorizonShaderPackPage>(dialog, instance);
-    }
-
-    HorizonShaderPackPage(ShaderPackDownloadDialog* dialog, BaseInstance& instance);
-    ~HorizonShaderPackPage() override = default;
-
-    bool shouldDisplay() const override;
-
-    inline auto displayName() const -> QString override { return Horizon::displayName(); }
-    inline auto icon() const -> QIcon override { return Horizon::icon(); }
-    inline auto id() const -> QString override { return Horizon::id(); }
-    inline auto debugName() const -> QString override { return Horizon::debugName(); }
-    inline auto metaEntryBase() const -> QString override { return Horizon::metaEntryBase(); }
-
-    inline auto helpPage() const -> QString override { return ""; }
-};
 
 }  // namespace ResourceDownload

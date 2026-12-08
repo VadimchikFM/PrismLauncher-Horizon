@@ -21,8 +21,8 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
-#include <QSysInfo>
 #include <QString>
+#include <QSysInfo>
 #include <memory>
 
 #include "Application.h"

@@ -21,7 +21,7 @@
 
 #include "HorizonContext.h"
 #include "LaunchMode.h"
-#include "net/Download.h"
+#include "net/Request.h"
 
 /**
  * Finds the Horizon build to play with: the folder named in the settings, else the newest nightly, which is
@@ -64,7 +64,7 @@ class HorizonInstall : public LaunchStep {
     LaunchMode m_mode;
 
     Task::Ptr m_task;
-    Net::Download::Ptr m_checksumsDownload;
+    Net::Request::Ptr m_checksumsDownload;
     QByteArray* m_checksums = nullptr;
 
     /// The archive this system plays, e.g. horizon-windows-x64.zip.

@@ -149,15 +149,14 @@ void HorizonBackend::fetchReleases()
     m_asset.prepend("horizon-launcher-");
 
     emit status(tr("Looking for Horizon's tools..."));
-    auto [download, bytes] = Net::Download::makeByteArray(QUrl(ReleasesUrl));
+    auto [download, bytes] = Net::Request::makeByteArray(QUrl(ReleasesUrl));
     m_download = download;
     m_downloaded = bytes;
     auto job = makeShared<NetJob>(QString("Horizon::LauncherReleases"), APPLICATION->network());
     job->setAskRetry(false);
     job->addNetAction(m_download);
     connect(job.get(), &Task::succeeded, this, &HorizonBackend::releasesFetched, Qt::QueuedConnection);
-    connect(
-        job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
+    connect(job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
     m_task = job;
     job->start();
 }
@@ -178,8 +177,8 @@ void HorizonBackend::releasesFetched()
             continue;
         }
         const auto assets = release.value("assets").toArray();
-        const bool here =
-            std::any_of(assets.begin(), assets.end(), [this](const auto& asset) { return asset.toObject().value("name").toString() == m_asset; });
+        const bool here = std::any_of(assets.begin(), assets.end(),
+                                      [this](const auto& asset) { return asset.toObject().value("name").toString() == m_asset; });
         if (here) {
             m_tag = tag;
             break;
@@ -198,25 +197,23 @@ void HorizonBackend::releasesFetched()
             auto object = QJsonDocument::fromJson(file.readAll()).object();
             file.close();
             object["checked"] = QDateTime::currentSecsSinceEpoch();
-            try {
-                FS::write(installedFile(), QJsonDocument(object).toJson());
-            } catch (const Exception&) {
-                // It is looked for again next time
+            // When it cannot be kept, it is looked for again next time
+            if (const auto written = FS::write(installedFile(), QJsonDocument(object).toJson()); !written) {
+                qWarning() << "Could not record when Horizon's launcher was looked for:" << written.error();
             }
         }
         start(m_installedProgram);
         return;
     }
 
-    auto [download, bytes] = Net::Download::makeByteArray(QUrl(DownloadUrl.arg(m_tag, QStringLiteral("SHA256SUMS"))));
+    auto [download, bytes] = Net::Request::makeByteArray(QUrl(DownloadUrl.arg(m_tag, QStringLiteral("SHA256SUMS"))));
     m_download = download;
     m_downloaded = bytes;
     auto job = makeShared<NetJob>(QString("Horizon::LauncherChecksums"), APPLICATION->network());
     job->setAskRetry(false);
     job->addNetAction(m_download);
     connect(job.get(), &Task::succeeded, this, &HorizonBackend::checksumsFetched, Qt::QueuedConnection);
-    connect(
-        job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
+    connect(job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
     m_task = job;
     job->start();
 }
@@ -234,14 +231,13 @@ void HorizonBackend::checksumsFetched()
 
     m_archivePath = FS::PathCombine(rootDir(), "downloads", m_asset);
     emit status(tr("Downloading Horizon's tools (%1)...").arg(m_tag));
-    auto download = Net::Download::makeFile(QUrl(DownloadUrl.arg(m_tag, m_asset)), m_archivePath);
+    auto download = Net::Request::makeFile(QUrl(DownloadUrl.arg(m_tag, m_asset)), m_archivePath);
     download->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha256, m_sha256));
     auto job = makeShared<NetJob>(QString("Horizon::LauncherDownload"), APPLICATION->network());
     job->setAskRetry(false);
     job->addNetAction(download);
     connect(job.get(), &Task::succeeded, this, &HorizonBackend::archiveDownloaded, Qt::QueuedConnection);
-    connect(
-        job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
+    connect(job.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
     connect(job.get(), &Task::progress, this, [this](qint64 current, qint64 total) {
         if (total > 0) {
             emit status(tr("Downloading Horizon's tools (%1): %2%").arg(m_tag).arg(current * 100 / total));
@@ -268,8 +264,7 @@ void HorizonBackend::archiveDownloaded()
     emit status(tr("Unpacking Horizon's tools..."));
     auto task = makeShared<MMCZip::ExtractZipTask>(m_archivePath, QDir(m_extractDir));
     connect(task.get(), &Task::succeeded, this, &HorizonBackend::archiveExtracted, Qt::QueuedConnection);
-    connect(
-        task.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
+    connect(task.get(), &Task::failed, this, [this](const QString& reason) { downloadFailed(reason); }, Qt::QueuedConnection);
     m_task = task;
     task->start();
 }
@@ -297,10 +292,8 @@ void HorizonBackend::archiveExtracted()
     installed["sha256"] = m_sha256;
     installed["program"] = root.relativeFilePath(program);
     installed["checked"] = QDateTime::currentSecsSinceEpoch();
-    try {
-        FS::write(installedFile(), QJsonDocument(installed).toJson());
-    } catch (const Exception& e) {
-        downloadFailed(e.cause());
+    if (const auto written = FS::write(installedFile(), QJsonDocument(installed).toJson()); !written) {
+        downloadFailed(written.error());
         return;
     }
 

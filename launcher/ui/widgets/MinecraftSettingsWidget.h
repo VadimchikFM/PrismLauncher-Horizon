@@ -51,7 +51,7 @@ class QLineEdit;
 
 class MinecraftSettingsWidget : public QWidget {
    public:
-    MinecraftSettingsWidget(MinecraftInstance* instance, QWidget* parent = nullptr);
+    explicit MinecraftSettingsWidget(MinecraftInstance* instance, QWidget* parent = nullptr);
     ~MinecraftSettingsWidget() override;
 
     void loadSettings();
@@ -61,7 +61,7 @@ class MinecraftSettingsWidget : public QWidget {
     void openGlobalSettings();
     /// Adds the global settings of Horizon, the game rewritten in Rust: the build to play with.
     void setupHorizonGroup();
-    void updateAccountsMenu(SettingsObject& settings);
+    void updateAccountsMenu(SettingsObject& settings) const;
     bool isQuickPlaySupported();
    private slots:
     void saveSelectedLoaders();

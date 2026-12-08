@@ -17,7 +17,11 @@
 
 #pragma once
 
-#include "InstanceCreationTask.h"
+#include <memory>
+
+#include "InstanceTask.h"
+
+class MinecraftInstance;
 
 class HorizonBackend;
 
@@ -30,19 +34,24 @@ class HorizonBackend;
  * copies the pack's `overrides/`. It does so into a game folder of the pack's own (`horizon-packs/<id>/home`), whose
  * contents then become the new instance's game folder.
  */
-class HorizonPackCreationTask final : public InstanceCreationTask {
+class HorizonPackCreationTask final : public InstanceTask {
     Q_OBJECT
    public:
     /// @param pack the pack's id in the registry
     /// @param minecraft the Minecraft version the pack is for
-    HorizonPackCreationTask(QString pack, QString minecraft) : m_pack(std::move(pack)), m_minecraft(std::move(minecraft)) {}
+    HorizonPackCreationTask(QString pack, QString minecraft);
 
+    ~HorizonPackCreationTask() override;
+
+    void executeTask() override;
     bool abort() override;
 
-   protected:
-    std::unique_ptr<MinecraftInstance> createInstance() override;
-
    private:
+    /// Makes the instance in the staging folder; false, with the task failed or aborted, when it could not.
+    bool createInstance();
+
+    std::unique_ptr<MinecraftInstance> m_instance;
+    bool m_aborted = false;
     QString m_pack;
     QString m_minecraft;
     /// Set while the pack's mods are being installed.

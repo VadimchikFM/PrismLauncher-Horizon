@@ -32,13 +32,12 @@
 #include "FileSystem.h"
 #include "net/HttpMetaCache.h"
 #include "net/NetJob.h"
+#include "net/Request.h"
 
 namespace {
 
 /// How long an index that was read is used before it is read again.
 constexpr qint64 IndexLifetimeSecs = 10 * 60;
-/// What the launcher's resource lists ask for at a time.
-constexpr int PageSize = 25;
 
 QJsonObject s_index;
 qint64 s_indexReadAt = 0;
@@ -110,6 +109,23 @@ QString madeFor(const QJsonObject& version)
     return {};
 }
 
+/// Reads the index from what was downloaded, and keeps it as the last read: in memory and on disk, where the pages
+/// of installed mods and packs find it when the registry can't be reached.
+Result<QJsonObject> takeIndex(const QByteArray& bytes)
+{
+    QJsonParseError error{};
+    const auto document = QJsonDocument::fromJson(bytes, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return std::unexpected(tr("Horizon's registry could not be read: %1").arg(error.errorString()));
+    }
+    s_index = document.object();
+    s_indexReadAt = QDateTime::currentSecsSinceEpoch();
+    if (const auto written = FS::write(HorizonAPI::indexCachePath(), bytes); !written) {
+        qWarning() << "Could not keep Horizon's registry index:" << written.error();
+    }
+    return s_index;
+}
+
 /// The task behind HorizonAPI::withIndex.
 class IndexTask : public Task {
    public:
@@ -140,28 +156,19 @@ class IndexTask : public Task {
         }
 
         setStatus(tr("Reading Horizon's registry..."));
-        auto [download, bytes] = Net::Download::makeByteArray(QUrl(HorizonAPI::IndexUrl));
-        m_download = download;
+        auto [request, bytes] = Net::Request::makeByteArray(QUrl(HorizonAPI::IndexUrl));
+        m_request = request;
         m_bytes = bytes;
         m_job = makeShared<NetJob>(QString("Horizon::Index"), APPLICATION->network());
         m_job->setAskRetry(false);
-        m_job->addNetAction(m_download);
+        m_job->addNetAction(m_request);
         connect(m_job.get(), &Task::succeeded, this, [this] {
-            QJsonParseError error{};
-            const auto document = QJsonDocument::fromJson(*m_bytes, &error);
-            if (error.error != QJsonParseError::NoError || !document.isObject()) {
-                fail(tr("Horizon's registry could not be read: %1").arg(error.errorString()));
+            const auto index = takeIndex(*m_bytes);
+            if (!index) {
+                fail(index.error());
                 return;
             }
-            s_index = document.object();
-            s_indexReadAt = QDateTime::currentSecsSinceEpoch();
-            // Kept on disk too, for the pages of installed mods and packs when the registry can't be reached
-            try {
-                FS::write(HorizonAPI::indexCachePath(), *m_bytes);
-            } catch (const FS::FileSystemException& e) {
-                qWarning() << "Could not keep Horizon's registry index:" << e.cause();
-            }
-            m_ready(s_index);
+            m_ready(*index);
             emitSucceeded();
         });
         connect(m_job.get(), &Task::failed, this, [this](const QString& reason) { fail(reason); });
@@ -181,7 +188,7 @@ class IndexTask : public Task {
     std::function<void(const QJsonObject&)> m_ready;
     std::function<void(const QString&)> m_failed;
     NetJob::Ptr m_job;
-    Net::Download::Ptr m_download;
+    Net::Request::Ptr m_request;
     QByteArray* m_bytes = nullptr;
 };
 
@@ -263,7 +270,7 @@ auto HorizonAPI::getSortingMethods() const -> QList<SortingMethod>
              { ByName, "name", tr("Sort by Name") } };
 }
 
-ModPlatform::IndexedVersion HorizonAPI::loadIndexedPackVersion(QJsonObject& version, ModPlatform::ResourceType) const
+ModPlatform::IndexedVersion HorizonAPI::versionFrom(const QJsonObject& version)
 {
     ModPlatform::IndexedVersion file;
     const auto number = version.value("version").toString();
@@ -271,9 +278,9 @@ ModPlatform::IndexedVersion HorizonAPI::loadIndexedPackVersion(QJsonObject& vers
 
     // A version is named by its number in the project, which is what the launcher's metadata keeps
     file.fileId = number;
-    file.version_number = number;
+    file.versionNumber = number;
     file.version = made.isEmpty() ? number : QString("%1 (%2)").arg(number, made);
-    file.version_type = ModPlatform::IndexedVersionType::Release;
+    file.versionType = ModPlatform::IndexedVersionType::Release;
     if (const auto game = version.value("game").toString(); !game.isEmpty()) {
         file.mcVersion = QStringList{ game };
     }
@@ -282,7 +289,7 @@ ModPlatform::IndexedVersion HorizonAPI::loadIndexedPackVersion(QJsonObject& vers
 
     const auto download = version.value("file").toObject();
     file.fileName = download.value("name").toString();
-    file.hash_type = "sha256";
+    file.hashType = "sha256";
     file.hash = download.value("sha256").toString().toLower();
     // Files are only taken from the registry's releases and the projects' own GitHub releases: https, by name
     if (const auto url = download.value("url").toString(); url.startsWith("https://")) {
@@ -294,17 +301,20 @@ ModPlatform::IndexedVersion HorizonAPI::loadIndexedPackVersion(QJsonObject& vers
     return file;
 }
 
+Result<ModPlatform::IndexedVersion> HorizonAPI::loadIndexedPackVersion(QJsonObject& version, ModPlatform::ResourceType) const
+{
+    return versionFrom(version);
+}
+
 ModPlatform::IndexedPack::Ptr HorizonAPI::packFrom(const QJsonObject& project)
 {
     auto pack = std::make_shared<ModPlatform::IndexedPack>();
-    auto object = project;
-    HorizonAPI api;
-    api.loadIndexedPack(*pack, object);
-    api.loadExtraPackInfo(*pack, object);
+    loadPack(*pack, project);
+    loadPackPage(*pack, project);
     return pack;
 }
 
-void HorizonAPI::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& project) const
+void HorizonAPI::loadPack(ModPlatform::IndexedPack& pack, const QJsonObject& project)
 {
     const auto id = project.value("id").toString();
     pack.addonId = id;
@@ -315,7 +325,7 @@ void HorizonAPI::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& pr
     pack.logoName = "horizon_" + id;
     pack.logoUrl = project.value("icon").toString();
     pack.websiteUrl = "https://playhorizon.dev/mods/" + id;
-    pack.side = ModPlatform::Side::NoSide;
+    pack.side = ModPlatform::SideType::NoSide;
 
     pack.authors.clear();
     for (const auto& author : strings(project.value("authors"))) {
@@ -327,8 +337,7 @@ void HorizonAPI::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& pr
     const auto revoked = revokedFiles(s_index);
     const auto versions = project.value("versions").toArray();
     for (const auto& value : versions) {
-        auto object = value.toObject();
-        auto version = loadIndexedPackVersion(object, ModPlatform::ResourceType::Mod);
+        auto version = versionFrom(value.toObject());
         version.addonId = id;
         if (version.downloadUrl.isEmpty() || revoked.contains(version.hash)) {
             continue;
@@ -343,7 +352,7 @@ void HorizonAPI::loadIndexedPack(ModPlatform::IndexedPack& pack, QJsonObject& pr
     pack.versionsLoaded = true;
 }
 
-void HorizonAPI::loadExtraPackInfo(ModPlatform::IndexedPack& pack, QJsonObject& project) const
+void HorizonAPI::loadPackPage(ModPlatform::IndexedPack& pack, const QJsonObject& project)
 {
     pack.extraDataLoaded = true;
     if (const auto source = project.value("source").toString(); source.startsWith("https://")) {
@@ -357,8 +366,9 @@ void HorizonAPI::loadExtraPackInfo(ModPlatform::IndexedPack& pack, QJsonObject& 
 
     QStringList facts;
     if (const auto kind = project.value("kind").toString(); kind == "native-mod") {
-        facts.append(tr("**Native mod**: its code is compiled into the game, which has to be built with it (Mods > Build Horizon). It runs "
-                        "with full access to your computer; its source was reviewed before it was listed."));
+        facts.append(
+            tr("**Native mod**: its code is compiled into the game, which has to be built with it (Mods > Build Horizon). It runs "
+               "with full access to your computer; its source was reviewed before it was listed."));
     } else if (kind == "mod") {
         facts.append(tr("**Content mod**: blocks, items, recipes and assets the game loads as they are. Nothing is compiled."));
     }
@@ -393,8 +403,8 @@ void HorizonAPI::loadExtraPackInfo(ModPlatform::IndexedPack& pack, QJsonObject& 
     const auto list = project.value("versions").toArray();
     for (const auto& value : list) {
         const auto version = value.toObject();
-        auto line = QString("**%1** (%2): Minecraft %3").arg(version.value("version").toString(), version.value("published").toString(),
-                                                              version.value("game").toString());
+        auto line = QString("**%1** (%2): Minecraft %3")
+                        .arg(version.value("version").toString(), version.value("published").toString(), version.value("game").toString());
         if (const auto made = madeFor(version); !made.isEmpty()) {
             line += ", " + made;
         }
@@ -414,133 +424,116 @@ void HorizonAPI::loadExtraPackInfo(ModPlatform::IndexedPack& pack, QJsonObject& 
     pack.extraData.body = body.join("\n\n");
 }
 
-QJsonArray HorizonAPI::documentToArray(QJsonDocument& document) const
+Net::RPC::Spec<QList<ModPlatform::IndexedPack>> HorizonAPI::searchProjects(const SearchArgs& args) const
 {
-    return document.object().value("projects").toArray();
-}
+    return { { .url = QUrl(IndexUrl) }, [args](const QByteArray& response) -> Result<QList<ModPlatform::IndexedPack>> {
+                TRY_INTO(const auto index, takeIndex(response))
+                const auto revoked = revokedProjects(index);
+                const auto words = args.search.value_or(QString()).toLower().split(' ', Qt::SkipEmptyParts);
+                const auto categories = args.categoryIds.value_or(QStringList());
 
-Task::Ptr HorizonAPI::searchProjects(SearchArgs&& args, Callback<QList<ModPlatform::IndexedPack::Ptr>>&& callbacks) const
-{
-    auto ready = [args, callbacks](const QJsonObject& index) {
-        const auto revoked = revokedProjects(index);
-        const auto words = args.search.value_or(QString()).toLower().split(' ', Qt::SkipEmptyParts);
-        const auto categories = args.categoryIds.value_or(QStringList());
-
-        QSet<QString> games;
-        for (const auto& version : args.versions.value_or(std::vector<Version>())) {
-            games.insert(version.toString());
-        }
-
-        // How well a project answers the search: 0 when a word is nowhere in it
-        auto relevance = [&words](const QJsonObject& project) {
-            const auto name = project.value("name").toString().toLower();
-            const auto id = project.value("id").toString();
-            const auto tags = strings(project.value("tags")) + strings(project.value("categories"));
-            int score = 1;
-            for (const auto& word : words) {
-                if (name.startsWith(word)) {
-                    score += 8;
-                } else if (name.contains(word) || id.contains(word)) {
-                    score += 4;
-                } else if (tags.contains(word)) {
-                    score += 2;
-                } else if (project.value("summary").toString().toLower().contains(word) ||
-                           strings(project.value("authors")).join(' ').toLower().contains(word)) {
-                    score += 1;
-                } else {
-                    return 0;
+                QSet<QString> games;
+                for (const auto& version : args.versions.value_or(std::vector<Version>())) {
+                    games.insert(version.toString());
                 }
-            }
-            return score;
-        };
 
-        struct Match {
-            int score;
-            QJsonObject project;
-        };
-        QList<Match> matches;
-        const auto projects = index.value("projects").toArray();
-        for (const auto& value : projects) {
-            const auto project = value.toObject();
-            const auto id = project.value("id").toString();
-            if (id.isEmpty() || revoked.contains(id) || !isOfType(project, args.type)) {
-                continue;
-            }
-            const auto projectCategories = strings(project.value("categories"));
-            if (!std::all_of(categories.begin(), categories.end(), [&](const QString& c) { return projectCategories.contains(c); })) {
-                continue;
-            }
-            if (!games.isEmpty()) {
-                const auto versions = project.value("versions").toArray();
-                const bool forGame = std::any_of(versions.begin(), versions.end(),
-                                                 [&games](const QJsonValue& v) { return games.contains(v.toObject().value("game").toString()); });
-                if (!forGame) {
-                    continue;
-                }
-            }
-            if (const auto score = relevance(project); score > 0) {
-                matches.append({ score, project });
-            }
-        }
-
-        const auto newest = [](const QJsonObject& project) {
-            const auto versions = project.value("versions").toArray();
-            return versions.isEmpty() ? QString() : versions.first().toObject().value("published").toString();
-        };
-        const auto order = args.sorting ? args.sorting->index : static_cast<unsigned int>(ByRelevance);
-        std::stable_sort(matches.begin(), matches.end(), [&](const Match& a, const Match& b) {
-            switch (order) {
-                case ByUpdate:
-                    return newest(a.project) > newest(b.project);
-                case ByName:
-                    return a.project.value("name").toString().localeAwareCompare(b.project.value("name").toString()) < 0;
-                case ByRelevance:
-                    if (a.score != b.score) {
-                        return a.score > b.score;
+                // How well a project answers the search: 0 when a word is nowhere in it
+                auto relevance = [&words](const QJsonObject& project) {
+                    const auto name = project.value("name").toString().toLower();
+                    const auto id = project.value("id").toString();
+                    const auto tags = strings(project.value("tags")) + strings(project.value("categories"));
+                    int score = 1;
+                    for (const auto& word : words) {
+                        if (name.startsWith(word)) {
+                            score += 8;
+                        } else if (name.contains(word) || id.contains(word)) {
+                            score += 4;
+                        } else if (tags.contains(word)) {
+                            score += 2;
+                        } else if (project.value("summary").toString().toLower().contains(word) ||
+                                   strings(project.value("authors")).join(' ').toLower().contains(word)) {
+                            score += 1;
+                        } else {
+                            return 0;
+                        }
                     }
-                    [[fallthrough]];
-                default:
-                    return a.project.value("downloads").toInteger() > b.project.value("downloads").toInteger();
-            }
-        });
+                    return score;
+                };
 
-        QList<ModPlatform::IndexedPack::Ptr> page;
-        for (auto i = args.offset; i < matches.size() && page.size() < PageSize; i++) {
-            page.append(packFrom(matches.at(i).project));
-        }
-        callbacks.on_succeed(page);
-    };
-    auto failed = [callbacks](const QString& reason) {
-        if (callbacks.on_fail) {
-            callbacks.on_fail(reason, -1);
-        }
-    };
-    return withIndex(ready, failed);
+                struct Match {
+                    int score;
+                    QJsonObject project;
+                };
+                QList<Match> matches;
+                const auto projects = index.value("projects").toArray();
+                for (const auto& value : projects) {
+                    const auto project = value.toObject();
+                    const auto id = project.value("id").toString();
+                    if (id.isEmpty() || revoked.contains(id) || !isOfType(project, args.type)) {
+                        continue;
+                    }
+                    const auto projectCategories = strings(project.value("categories"));
+                    if (!std::all_of(categories.begin(), categories.end(),
+                                     [&](const QString& c) { return projectCategories.contains(c); })) {
+                        continue;
+                    }
+                    if (!games.isEmpty()) {
+                        const auto versions = project.value("versions").toArray();
+                        const bool forGame = std::any_of(versions.begin(), versions.end(), [&games](const QJsonValue& v) {
+                            return games.contains(v.toObject().value("game").toString());
+                        });
+                        if (!forGame) {
+                            continue;
+                        }
+                    }
+                    if (const auto score = relevance(project); score > 0) {
+                        matches.append({ score, project });
+                    }
+                }
+
+                const auto newest = [](const QJsonObject& project) {
+                    const auto versions = project.value("versions").toArray();
+                    return versions.isEmpty() ? QString() : versions.first().toObject().value("published").toString();
+                };
+                const auto order = args.sorting ? args.sorting->index : static_cast<unsigned int>(ByRelevance);
+                std::stable_sort(matches.begin(), matches.end(), [&](const Match& a, const Match& b) {
+                    switch (order) {
+                        case ByUpdate:
+                            return newest(a.project) > newest(b.project);
+                        case ByName:
+                            return a.project.value("name").toString().localeAwareCompare(b.project.value("name").toString()) < 0;
+                        case ByRelevance:
+                            if (a.score != b.score) {
+                                return a.score > b.score;
+                            }
+                            [[fallthrough]];
+                        default:
+                            return a.project.value("downloads").toInteger() > b.project.value("downloads").toInteger();
+                    }
+                });
+
+                QList<ModPlatform::IndexedPack> page;
+                for (auto i = args.offset; i < matches.size() && page.size() < ResourceAPI::SearchPageSize; i++) {
+                    page.append(*packFrom(matches.at(i).project));
+                }
+                return page;
+            } };
 }
 
-Task::Ptr HorizonAPI::getProjectInfo(ProjectInfoArgs&& args, Callback<ModPlatform::IndexedPack::Ptr>&& callbacks, bool) const
+Net::RPC::Spec<ModPlatform::IndexedPack> HorizonAPI::getProject(const QString& id) const
 {
-    const auto id = args.pack->addonId.toString();
-    auto ready = [id, callbacks](const QJsonObject& index) {
-        const auto project = findProject(index, id);
-        if (project.isEmpty() || revokedProjects(index).contains(id)) {
-            if (callbacks.on_fail) {
-                callbacks.on_fail(tr("Horizon's registry has no project %1").arg(id), 404);
-            }
-            return;
-        }
-        auto pack = packFrom(project);
-        callbacks.on_succeed(pack);
-    };
-    auto failed = [callbacks](const QString& reason) {
-        if (callbacks.on_fail) {
-            callbacks.on_fail(reason, -1);
-        }
-    };
-    return withIndex(ready, failed);
+    return { { .url = QUrl(IndexUrl) }, [id](const QByteArray& response) -> Result<ModPlatform::IndexedPack> {
+                TRY_INTO(const auto index, takeIndex(response))
+                const auto project = findProject(index, id);
+                if (project.isEmpty() || revokedProjects(index).contains(id)) {
+                    return std::unexpected(tr("Horizon's registry has no project %1").arg(id));
+                }
+                return *packFrom(project);
+            } };
 }
 
-Task::Ptr HorizonAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVector<ModPlatform::IndexedVersion>>&& callbacks) const
+Task::Ptr HorizonAPI::getProjectVersions(const VersionSearchArgs& args,
+                                         const Callback<QVector<ModPlatform::IndexedVersion>>& callbacks) const
 {
     const auto id = args.pack->addonId.toString();
     auto ready = [id, callbacks](const QJsonObject& index) {
@@ -549,34 +542,46 @@ Task::Ptr HorizonAPI::getProjectVersions(VersionSearchArgs&& args, Callback<QVec
             const auto pack = packFrom(project);
             versions = QVector<ModPlatform::IndexedVersion>(pack->versions.begin(), pack->versions.end());
         }
-        callbacks.on_succeed(versions);
+        callbacks.onSucceed(versions);
     };
     auto failed = [callbacks](const QString& reason) {
-        if (callbacks.on_fail) {
-            callbacks.on_fail(reason, -1);
+        if (callbacks.onFail) {
+            callbacks.onFail(reason, -1);
         }
     };
     return withIndex(ready, failed);
 }
 
-Task::Ptr HorizonAPI::getDependencyVersion(DependencySearchArgs&&, Callback<ModPlatform::IndexedVersion>&&) const
+Task::Ptr HorizonAPI::getDependencyVersion(const DependencySearchArgs&, const Callback<ModPlatform::IndexedVersion>&) const
 {
     // Horizon's mods name no dependencies the launcher resolves
     return nullptr;
 }
 
-std::pair<Task::Ptr, QByteArray*> HorizonAPI::getProject(QString, bool askRetry) const
+std::pair<Task::Ptr, QByteArray*> HorizonAPI::getProjects(QStringList) const
 {
-    auto [download, bytes] = Net::Download::makeByteArray(QUrl(IndexUrl));
-    auto job = makeShared<NetJob>(QString("Horizon::Project"), APPLICATION->network());
-    job->setAskRetry(askRetry);
-    job->addNetAction(download);
+    auto [request, bytes] = Net::Request::makeByteArray(QUrl(IndexUrl));
+    auto job = makeShared<NetJob>(QString("Horizon::Projects"), APPLICATION->network());
+    job->addNetAction(request);
     return { job, bytes };
 }
 
-std::pair<Task::Ptr, QByteArray*> HorizonAPI::getProjects(QStringList) const
+std::pair<Task::Ptr, QByteArray*> HorizonAPI::getModCategories() const
 {
-    return getProject({}, true);
+    auto [request, bytes] = Net::Request::makeByteArray(QUrl(IndexUrl));
+    auto job = makeShared<NetJob>(QString("Horizon::GetCategories"), APPLICATION->network());
+    job->addNetAction(request);
+    return { job, bytes };
+}
+
+QList<ModPlatform::Category> HorizonAPI::loadModCategories(const QByteArray& response) const
+{
+    const auto index = takeIndex(response);
+    if (!index) {
+        qWarning() << index.error();
+        return {};
+    }
+    return categories(*index, ModPlatform::ResourceType::Mod);
 }
 
 QList<ModPlatform::Category> HorizonAPI::categories(const QJsonObject& index, ModPlatform::ResourceType type)
@@ -593,7 +598,8 @@ QList<ModPlatform::Category> HorizonAPI::categories(const QJsonObject& index, Mo
         }
     }
     auto slugs = uses.keys();
-    std::sort(slugs.begin(), slugs.end(), [&uses](const QString& a, const QString& b) { return uses[a] != uses[b] ? uses[a] > uses[b] : a < b; });
+    std::sort(slugs.begin(), slugs.end(),
+              [&uses](const QString& a, const QString& b) { return uses[a] != uses[b] ? uses[a] > uses[b] : a < b; });
     QList<ModPlatform::Category> list;
     for (const auto& slug : slugs) {
         list.append({ label(slug), slug });

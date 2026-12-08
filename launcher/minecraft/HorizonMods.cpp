@@ -108,11 +108,11 @@ HorizonMods::Mod readMod(const QString& path)
     } else {
         // What a file holds decides what it is: code (horizon-native.json), content (horizon-mod.toml), or both.
         MMCZip::ArchiveReader zip(path);
-        if (auto file = zip.goToFile(NativeManifest); file) {
-            readNativeManifest(file->readAll(), mod);
+        if (const auto native = zip.readFile(NativeManifest)) {
+            readNativeManifest(*native, mod);
         }
-        if (auto file = zip.goToFile(ContentManifest); file) {
-            readContentManifest(file->readAll(), mod);
+        if (const auto content = zip.readFile(ContentManifest)) {
+            readContentManifest(*content, mod);
         }
     }
 
@@ -138,15 +138,11 @@ QStringList readSwitches(const QString& gameDir)
 
 bool writeSwitches(const QString& gameDir, const QStringList& lines, QString* error)
 {
-    try {
-        FS::write(QDir(gameDir).filePath(SwitchesFile), (lines.join('\n') + '\n').toUtf8());
-    } catch (const Exception& e) {
-        if (error != nullptr) {
-            *error = e.cause();
-        }
-        return false;
+    const auto written = FS::write(QDir(gameDir).filePath(SwitchesFile), (lines.join('\n') + '\n').toUtf8());
+    if (!written && error != nullptr) {
+        *error = written.error();
     }
-    return true;
+    return written.has_value();
 }
 
 /// Which mods `horizon-mods.txt` turns on and off: its `mod.<id>:true|false` lines.
@@ -228,10 +224,10 @@ void adoptBrowserRecords(const QString& gameDir)
         version.addonId = project;
         version.fileId = entry.value("version").toString();
         version.version = version.fileId.toString();
-        version.version_number = entry.value("number").toString(version.version);
-        version.version_type = ModPlatform::IndexedVersionType::Release;
+        version.versionNumber = entry.value("number").toString(version.version);
+        version.versionType = ModPlatform::IndexedVersionType::Release;
         version.fileName = fileName;
-        version.hash_type = "sha256";
+        version.hashType = "sha256";
         version.hash = entry.value("checksum").toString().section(':', -1).toLower();
         if (kind == "mod") {
             version.loaders = ModPlatform::Horizon;
@@ -359,10 +355,8 @@ bool mirrorNativeMods(const QString& gameDir, QString* error)
             return false;
         }
     }
-    try {
-        FS::write(mirror.filePath(MirrorMarker), {});
-    } catch (const Exception& e) {
-        return fail(e.cause());
+    if (const auto written = FS::write(mirror.filePath(MirrorMarker), {}); !written) {
+        return fail(written.error());
     }
     return true;
 }
@@ -386,10 +380,9 @@ void adoptNativeMods(const QString& gameDir)
                 present.append(mod.id);
             }
         }
-        try {
-            FS::write(mirror.filePath(MirrorMarker), {});
-        } catch (const Exception&) {
-            // Tried again next time
+        // When it cannot be written, it is tried again next time
+        if (const auto written = FS::write(mirror.filePath(MirrorMarker), {}); !written) {
+            qWarning() << "Could not mark the native mods as moved:" << written.error();
         }
     }
     adoptBrowserRecords(gameDir);

@@ -150,12 +150,12 @@ bool processZIP(ShaderPack& pack, ProcessingLevel level)
     }
 
     if (zip.exists("horizon-shaders.toml")) {
-        if (auto manifest = zip.goToFile("horizon-shaders.toml")) {
-            pack.setDetails(readHorizonManifest(manifest->readAll()));
+        if (const auto manifest = zip.readFile("horizon-shaders.toml")) {
+            pack.setDetails(readHorizonManifest(*manifest));
         }
         if (zip.exists("icon.png")) {
-            if (auto icon = zip.goToFile("icon.png")) {
-                if (const auto image = QImage::fromData(icon->readAll()); !image.isNull()) {
+            if (const auto icon = zip.readFile("icon.png")) {
+                if (const auto image = QImage::fromData(*icon); !image.isNull()) {
                     pack.setImage(image);
                 }
             }

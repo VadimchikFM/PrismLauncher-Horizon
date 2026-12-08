@@ -79,8 +79,9 @@ HorizonInstall::HorizonInstall(LaunchTask* parent, HorizonContextPtr context, La
 void HorizonInstall::executeTask()
 {
     if (m_mode == LaunchMode::Demo) {
-        fail(tr("Horizon has no demo mode. Sign in with a Microsoft account that owns Minecraft: Java Edition to play, or remove "
-                "Horizon from the instance (Edit > Version)."));
+        fail(
+            tr("Horizon has no demo mode. Sign in with a Microsoft account that owns Minecraft: Java Edition to play, or remove "
+               "Horizon from the instance (Edit > Version)."));
         return;
     }
 
@@ -176,7 +177,7 @@ void HorizonInstall::executeTask()
 
 void HorizonInstall::fetchChecksums()
 {
-    auto [download, bytes] = Net::Download::makeByteArray(QUrl(m_baseUrl + "SHA256SUMS"));
+    auto [download, bytes] = Net::Request::makeByteArray(QUrl(m_baseUrl + "SHA256SUMS"));
     m_checksumsDownload = download;
     m_checksums = bytes;
 
@@ -184,8 +185,7 @@ void HorizonInstall::fetchChecksums()
     job->setAskRetry(false);
     job->addNetAction(m_checksumsDownload);
     connect(job.get(), &Task::succeeded, this, &HorizonInstall::checksumsFetched, Qt::QueuedConnection);
-    connect(
-        job.get(), &Task::failed, this, [this](const QString& reason) { updateUnavailable(reason); }, Qt::QueuedConnection);
+    connect(job.get(), &Task::failed, this, [this](const QString& reason) { updateUnavailable(reason); }, Qt::QueuedConnection);
     m_task = job;
     job->start();
 }
@@ -211,13 +211,12 @@ void HorizonInstall::checksumsFetched()
     setStatus(tr("Downloading Horizon..."));
     emit logLine(tr("Downloading %1 from %2").arg(m_asset, m_baseUrl), MessageLevel::Launcher);
 
-    auto download = Net::Download::makeFile(QUrl(m_baseUrl + m_asset), m_archivePath);
+    auto download = Net::Request::makeFile(QUrl(m_baseUrl + m_asset), m_archivePath);
     download->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha256, m_newSha256));
     auto job = makeShared<NetJob>(QString("Horizon::Download"), APPLICATION->network());
     job->addNetAction(download);
     connect(job.get(), &Task::succeeded, this, &HorizonInstall::archiveDownloaded, Qt::QueuedConnection);
-    connect(
-        job.get(), &Task::failed, this, [this](const QString& reason) { updateUnavailable(reason); }, Qt::QueuedConnection);
+    connect(job.get(), &Task::failed, this, [this](const QString& reason) { updateUnavailable(reason); }, Qt::QueuedConnection);
     watch(job.get());
     m_task = job;
     job->start();
@@ -299,10 +298,8 @@ void HorizonInstall::archiveExtracted()
     if (!keepOld.isEmpty() && keepOld != keepNew) {
         installed["previous"] = root.relativeFilePath(m_installedDir);
     }
-    try {
-        FS::write(installedFile(), QJsonDocument(installed).toJson());
-    } catch (const Exception& e) {
-        fail(tr("Could not record the installed Horizon build: %1").arg(e.cause()));
+    if (const auto written = FS::write(installedFile(), QJsonDocument(installed).toJson()); !written) {
+        fail(tr("Could not record the installed Horizon build: %1").arg(written.error()));
         return;
     }
 

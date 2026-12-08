@@ -26,6 +26,7 @@
 #include "BaseInstance.h"
 #include "minecraft/HorizonBackend.h"
 #include "minecraft/HorizonMods.h"
+#include "minecraft/MinecraftInstance.h"
 #include "settings/SettingsObject.h"
 
 namespace {
@@ -56,13 +57,13 @@ bool isNative(const Mod& mod)
 
 }  // namespace
 
-HorizonModFolderModel::HorizonModFolderModel(const QDir& dir, BaseInstance* instance, bool is_indexed, bool create_dir, QObject* parent)
-    : ModFolderModel(dir, instance, is_indexed, create_dir, parent)
+HorizonModFolderModel::HorizonModFolderModel(const QDir& dir, MinecraftInstance* instance, bool isIndexed, bool createDir, QObject* parent)
+    : ModFolderModel(dir, instance, isIndexed, createDir, parent)
 {
-    m_column_names.append("Build");
-    m_column_names_translated.append(tr("Build"));
-    m_column_sort_keys.append(SortType::NAME);
-    m_column_resize_modes.append(QHeaderView::Interactive);
+    m_columnNames.append("Build");
+    m_columnNamesTranslated.append(tr("Build"));
+    m_columnSortKeys.append(SortType::Name);
+    m_columnResizeModes.append(QHeaderView::Interactive);
     // Always shown: it is what tells a native mod the game has from one it hasn't yet
     m_columnsHideable.append(false);
 
@@ -116,7 +117,7 @@ std::optional<ResourceRemoteInfo::Project> HorizonModFolderModel::projectOf(cons
         return project;
     }
     // One put here by hand: the registry knows it by its id, if it is the registry's
-    if (const auto id = static_cast<const Mod&>(resource).mod_id(); !id.isEmpty()) {
+    if (const auto id = static_cast<const Mod&>(resource).modId(); !id.isEmpty()) {
         return ResourceRemoteInfo::Project{ ModPlatform::ResourceProvider::HORIZON, id };
     }
     return std::nullopt;
@@ -166,7 +167,7 @@ void HorizonModFolderModel::refreshBuildStates()
             build.state = BuildState::NotNeeded;
         } else if (!mod->enabled()) {
             build.state = BuildState::Off;
-        } else if (const auto found = built.constFind(mod->mod_id()); found == built.constEnd()) {
+        } else if (const auto found = built.constFind(mod->modId()); found == built.constEnd()) {
             build.state = BuildState::NotBuilt;
         } else if (found->first == mod->version() && found->second == sha256Of(mod->fileinfo())) {
             build.state = BuildState::Built;
@@ -174,7 +175,7 @@ void HorizonModFolderModel::refreshBuildStates()
             build.state = BuildState::Changed;
             build.builtVersion = found->first;
         }
-        m_builds.insert(mod->internal_id(), build);
+        m_builds.insert(mod->internalId(), build);
     }
 
     const auto rows = rowCount({});
@@ -199,7 +200,7 @@ QVariant HorizonModFolderModel::data(const QModelIndex& index, int role) const
     }
 
     const auto& mod = at(index.row());
-    const auto build = m_builds.value(mod.internal_id(), Build{ isNative(mod) ? BuildState::NotBuilt : BuildState::NotNeeded, {} });
+    const auto build = m_builds.value(mod.internalId(), Build{ isNative(mod) ? BuildState::NotBuilt : BuildState::NotNeeded, {} });
     const auto profile = profileName(m_builtProfile);
     const bool tooltip = role == Qt::ToolTipRole;
     switch (build.state) {
@@ -233,8 +234,9 @@ QVariant HorizonModFolderModel::headerData(int section, Qt::Orientation orientat
         case Qt::DisplayRole:
             return columnNames().at(section);
         case Qt::ToolTipRole:
-            return tr("Whether the game is built with the mod, and with which profile. Native mods run only in a game built with "
-                      "them; content mods need no build.");
+            return tr(
+                "Whether the game is built with the mod, and with which profile. Native mods run only in a game built with "
+                "them; content mods need no build.");
         default:
             return {};
     }
@@ -242,7 +244,7 @@ QVariant HorizonModFolderModel::headerData(int section, Qt::Orientation orientat
 
 int HorizonModFolderModel::columnCount(const QModelIndex& parent) const
 {
-    return parent.isValid() ? 0 : NUM_HORIZON_COLUMNS;
+    return parent.isValid() ? 0 : NumHorizonColumns;
 }
 
 QString HorizonModFolderModel::gameDir() const
@@ -264,8 +266,8 @@ bool HorizonModFolderModel::setResourceEnabled(const QModelIndexList& indexes, E
 
     // Then Horizon's, for each mod that changed
     for (auto* mod : allMods()) {
-        if (before.contains(mod) && before.value(mod) != mod->enabled() && !mod->mod_id().isEmpty()) {
-            HorizonMods::setEnabled(gameDir(), mod->mod_id(), mod->enabled());
+        if (before.contains(mod) && before.value(mod) != mod->enabled() && !mod->modId().isEmpty()) {
+            HorizonMods::setEnabled(gameDir(), mod->modId(), mod->enabled());
         }
     }
     refreshBuildStates();
@@ -276,7 +278,7 @@ void HorizonModFolderModel::addMissingSwitches()
 {
     const auto game = gameDir();
     for (auto* mod : allMods()) {
-        const auto id = mod->mod_id();
+        const auto id = mod->modId();
         if (!id.isEmpty() && !HorizonMods::switchState(game, id).has_value()) {
             HorizonMods::setEnabled(game, id, mod->enabled());
         }
