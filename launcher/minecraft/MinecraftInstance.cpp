@@ -428,7 +428,9 @@ bool MinecraftInstance::usesHorizon()
     }
     // Its components are what says it: read them, if nothing has yet
     if (!profile->getComponent("net.minecraft")) {
-        profile->reload(Net::Mode::Offline);
+        if (auto res = profile->reload(Net::Mode::Offline); !res) {
+            qWarning() << "Failed to reload components:" << res.error();
+        }
     }
     // An instance from before Horizon was a component kept it in its settings
     if (settings()->get("UseHorizon").toBool()) {
